@@ -11,6 +11,7 @@ CFLAGS = -g -Wall
 LDFLAGS = -lpthread
 BUILD := build
 TARGET := $(BUILD)/proxy
+USER = carlos
 
 # notdir removes the directory names and keeps the file names only
 SRCS := $(notdir $(wildcard src/*.c external/*.c *.c))
@@ -44,7 +45,7 @@ bear:
 # Creates a tarball in ../proxylab-handin.tar that you can then
 # hand in. DO NOT MODIFY THIS!
 handin:
-	(make clean; cd ..; tar cvf $(USER)-proxylab-handin.tar proxylab-handout --exclude tiny --exclude nop-server.py --exclude proxy --exclude driver.sh --exclude port-for-user.pl --exclude free-port.sh --exclude ".*")
+	(make clean; cd ..; tar cvf  $(USER)-proxylab-handin.tar --exclude tiny --exclude nop-server.py --exclude proxy --exclude driver.sh --exclude port-for-user.pl --exclude free-port.sh --exclude ".*" proxylab-handout)
 
 clean:
 	rm -fr *~ *.o proxy core *.tar *.zip *.gzip *.bzip *.gz build

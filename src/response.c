@@ -1,4 +1,5 @@
 #include "csapp.h"
+#include "globals.h"
 #include "transaction.h"
 #include "util.h"
 #include <stdbool.h>
@@ -8,26 +9,35 @@
 #include <unistd.h>
 
 void get_header(char *buf, char *name, char *value);
+int read_body(Transaction *t, int content_length);
 
-void handle_response(Transaction *t) {
+int handle_response(Transaction *t) {
     char buf[MAXLINE];
     rio_t *rio = &(t->res_rio);
-    int content_length;
+    int content_length = -1;
 
     // store response
-    Rio_readlineb(&(t->res_rio), buf, MAXLINE);
+    if (rio_readlineb(rio, buf, MAXLINE) <= 0)
+        return -1;
 
-    printf("t->res_buf: %s \n", t->res_buf);
+    if (g_is_verbose)
+        printf("t->res_buf: %s \n", t->res_buf);
     buf_append(t->res_buf, t->res_bufsize, buf);
-    printf("t->res_buf: %s \n", t->res_buf);
+    if (g_is_verbose)
+        printf("t->res_buf: %s \n", t->res_buf);
 
     // handle headers
-    while (strcmp(buf, "\r\n")) {
-        Rio_readlineb(rio, buf, MAXLINE);
+    while (true) {
+        if (rio_readlineb(rio, buf, MAXLINE) <= 0)
+            return -1;
         buf_append(t->res_buf, t->res_bufsize, buf);
 
+        if (strcmp(buf, "\r\n") == 0)
+            break;
+
         // get header name
-        printf("%s", buf);
+        if (g_is_verbose)
+            printf("%s", buf);
 
         char header_name[strlen(buf)];
         char header_value[strlen(buf)];
@@ -36,19 +46,40 @@ void handle_response(Transaction *t) {
 
         get_header(buf, header_name, header_value);
 
-        if (strcmp(header_name, "Content-length") == 0) {
-            printf("name: %s\nvalue: %s\n", header_name, header_value);
+        if (strcasecmp(header_name, "Content-length") == 0) {
+            if (g_is_verbose)
+                printf("name: %s\nvalue: %s\n", header_name, header_value);
             content_length = atoi(header_value);
         }
     }
 
     // handle body
-    t->res_buf_body_size = content_length;
-    t->res_buf_body =
-        (unsigned char *)malloc(content_length * sizeof(unsigned char));
+    if (g_is_verbose)
+        printf("\nprinting...content-length: %d\n", content_length);
+    return read_body(t, content_length);
+}
 
-    printf("\nprinting...content-length: %d\n", content_length);
-    Rio_readnb(rio, t->res_buf_body, content_length);
+int read_body(Transaction *t, int content_length) {
+    bool has_length = content_length >= 0;
+    int capacity = has_length ? content_length : MAXLINE;
+    int size = 0;
+    ssize_t n;
+
+    t->res_buf_body = malloc(capacity);
+    if (t->res_buf_body == NULL)
+        return -1;
+
+    while ((n = rio_readnb(&(t->res_rio), t->res_buf_body + size,
+                           capacity - size)) > 0) {
+        size += n;
+        if (!has_length && size == capacity) {
+            capacity *= 2;
+            t->res_buf_body = Realloc(t->res_buf_body, capacity);
+        }
+    }
+
+    t->res_buf_body_size = size;
+    return n < 0 ? -1 : 0;
 }
 
 void get_header(char *buf, char *name, char *value) {
@@ -80,20 +111,12 @@ void get_header(char *buf, char *name, char *value) {
 void forward_response(Transaction *t) {
     char *buf = t->res_buf;
 
-    // memset(buf, 0, MAXLINE);
+    if (rio_writen(t->client_fd, t->res_buf, strlen(t->res_buf)) < 0 ||
+        rio_writen(t->client_fd, t->res_buf_body, t->res_buf_body_size) < 0)
+        return;
 
-    /*
-    sprintf(buf, "HTTP/1.0 200 OK\r\n");
-    sprintf(buf + strlen(buf), "Server: Tiny Web Server\r\n");
-    sprintf(buf + strlen(buf), "Connection: close\r\n");
-    sprintf(buf + strlen(buf), "Content-length: %d\r\n", 5);
-    sprintf(buf + strlen(buf), "Content-type: %s\r\n\r\n", "text/plain");
-    */
-
-    Rio_writen(t->client_fd, t->res_buf, strlen(t->res_buf));
-    Rio_writen(t->client_fd, t->res_buf_body, t->res_buf_body_size);
-    printf("Response headers:\n");
-    printf("%s", buf);
-
-    /* send response body to client */
+    if (g_is_verbose) {
+        printf("Response headers:\n");
+        printf("%s", buf);
+    }
 }

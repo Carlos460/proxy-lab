@@ -3,6 +3,7 @@
 #include "request.h"
 #include "response.h"
 #include "transaction.h"
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -10,32 +11,55 @@
 
 void service_client(int fd);
 void verify_arguments(int argc, char **argv);
+void spawn_worker(int fd);
+void *worker(void *arg);
 
 int main(int argc, char **argv) {
     /* verify program usage */
     verify_arguments(argc, argv);
 
     char *PORT = argc == 2 ? argv[1] : argv[2];
+    Signal(SIGPIPE, SIG_IGN);
     g_listenfd = Open_listenfd(PORT);
 
-    while (true)
-        service_client(Accept(g_listenfd, g_clientp, &g_clientlen));
+    while (true) {
+        int fd = accept(g_listenfd, NULL, NULL);
+        if (fd >= 0)
+            spawn_worker(fd);
+    }
 
     Close(g_listenfd);
     return 0;
+}
+
+void spawn_worker(int fd) {
+  pthread_t tid;
+  int *fdp = Malloc(sizeof(int));
+  *fdp = fd;
+
+  Pthread_create(&tid, NULL, worker, fdp);
+}
+
+void *worker(void *arg) {
+  int fd = *(int *)arg;
+  Free(arg);
+  Pthread_detach(pthread_self());
+  service_client(fd);
+  return NULL;
 }
 
 void service_client(int fd) {
     Transaction t = create_transaction(fd);
     printf("Accepted connection from (%s, %s)\n", t.hostname, t.port);
 
-    handle_request(&t);
-    forward_request(&t);
-    handle_response(&t);
-    forward_response(&t);
+    if (handle_request(&t) == 0 && forward_request(&t) == 0 &&
+        handle_response(&t) == 0)
+        forward_response(&t);
 
     free(t.res_buf_body);
-    Close(t.client_fd);
+    if (t.res_rio.rio_fd >= 0)
+        close(t.res_rio.rio_fd);
+    close(t.client_fd);
 }
 
 void verify_arguments(int argc, char **argv) {

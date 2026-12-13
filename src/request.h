@@ -3,7 +3,7 @@
 
 #include "transaction.h"
 
-void handle_request(Transaction *t);
-void forward_request(Transaction *t);
+int handle_request(Transaction *t);
+int forward_request(Transaction *t);
 
 #endif // !REQUEST_H

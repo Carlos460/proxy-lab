@@ -56,9 +56,3 @@ int buf_append(char *buf, int bufsize, char *value) {
     }
     return 0;
 };
-
-void logger(char *msg) {
-    if (g_is_verbose)
-        return;
-    printf("%s", msg);
-}
